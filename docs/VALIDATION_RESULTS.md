@@ -50,3 +50,24 @@ Download the Windows development artifact from the CI run above while signed in 
 ```
 
 The executable is a development build, not an installer or a signed production release. No .NET SDK is needed for the self-contained artifact. All inputs remain read-only, and the runner does not access physical devices or upload the images. The artifact contains project code, licence/notices and binaries, no reference image content. CI artifacts expire according to the retention setting (14 days).
+
+## Phase 1 folder export — 2027-01-01
+
+Tested source commit: [dfcd376](https://github.com/ChrisGPlugs/ZX-3e-CF-Manager/commit/dfcd376ec5bcd59d26ed60d134f9663c6ae0e158).
+
+[CI run 53152409849](https://github.com/ChrisGPlugs/ZX-3e-CF-Manager/actions/runs/53152409849) passed the Windows and Ubuntu build and synthetic smoke tests, including whole-image export, empty template generation, safe host names, collision handling and rejection of unsafe output paths. The Linux CLI artifact was downloaded and its ZIP SHA-256 verified against the CI digest `5cd67800726c939b3b46026dd2ad4d5802de2e725e91b324ecc5b719338fabff`.
+
+The Linux CLI unpacked all five genuine private fixtures into new directories. Each manifest's source hash was checked against the known original SHA-256; the CLI also confirmed the source hash remained unchanged. A separate Python audit parser compared every exported file against the original filesystem bytes, length, header validity, original directory identity and file attributes, then checked for missing or extra output files.
+
+| Fixture | Exported files | Result |
+|---|---:|---|
+| Workbench2.3_4Gb_8Bits | 8322 | PASS |
+| Workbench2.3_4Gb_8Bits_Vacio | 199 | PASS |
+| Workbench2.3_2Gb_16Bits | 8322 | PASS |
+| Workbench2.3_2Gb_16Bits_Vacio | 199 | PASS |
+| software8 | 22 | PASS |
+| Total | 17064 | PASS |
+
+Both cross-layout comparisons matched file contents and attributes (8,322 populated and 199 Vacio files). Empty template generation was also checked against software8: zero exported files, a manifest and an empty USER00 folder. Private fixtures, exported software and the private audit output were not uploaded to GitHub.
+
+Windows genuine-image unpack and actual emulator loading remain to be tested locally by the project owner. The HDF importer/repacker is not implemented. Phase 2 must rebuild a **new** image from the folder and manifest, then verify the original and rebuilt logical filesystem independently. A byte-identical HDF round trip is a separate future lossless-mode test, requiring preservation of non-file bytes and original allocation. See [folder workflow](FOLDER_WORKFLOW.md). No original image or physical drive writes were performed.
