@@ -33,3 +33,17 @@ The original reference images and any third-party Spectrum software are intentio
 Original project contributions are licensed under the GNU General Public License, version 3 or (at your option) any later version (SPDX: GPL-3.0-or-later). See [LICENSE](LICENSE). Any future third-party material must retain applicable notices and be documented before inclusion.
 
 The project is independent of the original ZX Spectrum and +3e developers and is not an official distribution of their software.
+
+## Experimental read-only CLI (development branch)
+
+The initial code targets .NET 10. To build and test from this branch:
+
+```sh
+dotnet build src/CLI/Zx3e.Cli.csproj --configuration Release
+dotnet run --project tests/SmokeTests/Zx3e.SmokeTests.csproj --configuration Release
+dotnet run --project src/CLI/Zx3e.Cli.csproj -- inspect path/to/image.hdf
+dotnet run --project src/CLI/Zx3e.Cli.csproj -- scan path/to/image.hdf --hash
+dotnet run --project src/CLI/Zx3e.Cli.csproj -- extract path/to/image.hdf 1 0 EXAMPLE.BIN path/to/new-export.bin
+```
+
+The CLI outputs JSON for inspect/scan. Export writes a **new ordinary host file** only (explicit path; refuses existing destinations). The image is opened read-only. No input-image mutation, CF device access, GUI, image creation or partition edits have been implemented. The first implementation is experimental until the tests and genuine-image regression gate pass.
