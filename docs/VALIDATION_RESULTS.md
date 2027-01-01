@@ -73,3 +73,22 @@ Both cross-layout comparisons matched file contents and attributes (8,322 popula
 The project owner subsequently reported successful Windows 11 unpacking of software8 and the larger populated 8-bit Workbench image using the Windows development artifact. Extracted BAS files from software8 opened in an online BASIC viewer, and sampled Z80 snapshot files from Workbench opened in JSSpeccy. These are user-reported functional checks, not a comprehensive test of every extracted file; no unpack console logs or counts were supplied for these two tests. The earlier independent byte-level validation covers all five images. Further emulator and hardware testing remains outstanding. The HDF importer/repacker is not implemented. Phase 2 must rebuild a **new** image from the folder and manifest, then verify the original and rebuilt logical filesystem independently. A byte-identical HDF round trip is a separate future lossless-mode test, requiring preservation of non-file bytes and original allocation. See [folder workflow](FOLDER_WORKFLOW.md). No original image or physical drive writes were performed.
 
 The owner also reported Manic Miner worked in the emulator after extraction. This is a functional spot check of the exported software; the repacked HDF is a separate future emulator test.
+
+## Phase 2 normalized HDF packer — 2027-01-01
+
+Tested source revision: [edff934](https://github.com/ChrisGPlugs/ZX-3e-CF-Manager/commit/edff9345d1e4d2f66b13d6e67eb1b8cf0b5506e9). The [Windows/Linux CI run 53162670185](https://github.com/ChrisGPlugs/ZX-3e-CF-Manager/actions/runs/53162670185) completed successfully on both platforms. Synthetic tests exercised all reader layouts, pack/compare, strict and edited modes, template additions, zero-length files, headerless padding, non-minimal recorded lengths, multi-extent/16-bit allocation pointers, escaped/colliding mapped names, full directory/disk, refusal of malformed headers, unsafe output and input paths, and source immutability. The Windows build is **ZX-3e-CF-Manager-image-packer-win-x64**. The Linux build ZIP was downloaded and its SHA-256 verified against the CI digest `e7b62b58f2c6f5aa5606bac9ae56f842f40ce5554e42e60dd3a721bf3a65f464`.
+
+Using the compiled Linux CLI, all five previously unpacked private reference folders were packed into new normalized HDFs and read-back verified. The separate CLI compare command checked exact logical equality and unchanged original/rebuilt hashes. A pre-existing independent Python audit parser also compared original vs rebuilt partition table bytes, file identities, logical data hashes, validated header presence, recorded extent counts/lengths and first-extent (file-level) attributes. The original hashes matched the original export manifests. No reference files, rebuilt HDFs or extracted software were uploaded.
+
+| Fixture | +3DOS partitions | Files matched | Original unchanged | Logical result |
+|---|---:|---:|---|---|
+| software8 | 1 | 22 | Yes | PASS |
+| Workbench2.3_4Gb_8Bits | 61 | 8322 | Yes | PASS |
+| Workbench2.3_4Gb_8Bits_Vacio | 61 | 199 | Yes | PASS |
+| Workbench2.3_2Gb_16Bits | 61 | 8322 | Yes | PASS |
+| Workbench2.3_2Gb_16Bits_Vacio | 61 | 199 | Yes | PASS |
+| Total | 245 | 17064 | Yes | PASS |
+
+Whole-HDF SHA-256 differs for all five normalized repacks as expected: allocation, unused/deleted/slack bytes and HDF headers are regenerated; the known 128-byte trailing zero region of the 16-bit sources is not included. File-level metadata includes recorded length even when the +3DOS declared length is smaller. The genuine software8 template also packed and scanned with one +3DOS partition and zero files.
+
+Outstanding: owner-run Windows genuine-source pack/compare, reloading software from rebuilt images in an emulator (including Manic Miner), testing HDF directly in a compatible +3e emulator/ROM, broader edge-case/review work. No existing-image mutation or physical CF writing; Phase 2 and the Phase 1 merge gate remain under review. This is not a lossless clone or production release.
