@@ -2,7 +2,7 @@
 
 An open-source Windows utility for creating, managing and editing ZX Spectrum +3e CF cards and disk images, supporting both 8-bit and 16-bit IDE interfaces, IDEDOS partitions and +3DOS file transfers.
 
-**Status:** early development; experimental read-only engine, not yet a release or a working disk writer.
+**Status:** early development; experimental Phase 2 folder-to-HDF packer development branch. No production release, existing-image or physical-device writes.
 
 The initial target is a ZX Spectrum +2A with +3e ROMs and a simple Z80-mounted 8-bit IDE/CF interface. The design also supports conventional 16-bit interfaces. The project is a new implementation, not a fork of an existing utility.
 
@@ -23,7 +23,7 @@ The initial implementation target is C# on .NET 10, with a cross-platform core a
 - [+3DOS filesystem format](docs/PLUS3DOS_FORMAT.md)
 - [Regression tests and original-image baseline](docs/REGRESSION_TESTS.md)
 - [Roadmap](docs/ROADMAP.md)
-- [Folder export and future import workflow](docs/FOLDER_WORKFLOW.md)
+- [Folder export and pack workflow](docs/FOLDER_WORKFLOW.md)
 - [Initial validation results](docs/VALIDATION_RESULTS.md)
 - [Provenance and acknowledgements](docs/PROVENANCE.md)
 - [Development instructions](AGENTS.md)
@@ -36,7 +36,7 @@ Original project contributions are licensed under the GNU General Public License
 
 The project is independent of the original ZX Spectrum and +3e developers and is not an official distribution of their software.
 
-## Experimental read-only CLI (development branch)
+## Experimental CLI (Phase 2 development branch)
 
 The initial code targets .NET 10. To build and test from this branch:
 
@@ -48,6 +48,8 @@ dotnet run --project src/CLI/Zx3e.Cli.csproj -- scan path/to/image.hdf --hash
 dotnet run --project src/CLI/Zx3e.Cli.csproj -- extract path/to/image.hdf 1 0 EXAMPLE.BIN path/to/new-export.bin
 dotnet run --project src/CLI/Zx3e.Cli.csproj -- unpack path/to/image.hdf path/to/new-folder
 dotnet run --project src/CLI/Zx3e.Cli.csproj -- template path/to/image.hdf path/to/new-template
+dotnet run --project src/CLI/Zx3e.Cli.csproj -- pack path/to/new-folder path/to/new.hdf
+dotnet run --project src/CLI/Zx3e.Cli.csproj -- compare path/to/original.hdf path/to/new.hdf
 ```
 
-The CLI outputs JSON for inspect/scan. The unpack command exports live +3DOS files into partition/user folders with a versioned manifest; template creates a matching empty layout. A full logical unpack/repack regression is planned for Phase 2. No repacker is implemented yet. Export writes a **new ordinary host file** only (explicit path; refuses existing destinations). The image is opened read-only. No input-image mutation, CF device access, GUI, image creation or partition edits have been implemented. The first implementation remains experimental. The genuine-image regression has passed on Linux and the project owner's Windows 11 PC, in addition to Windows/Linux synthetic CI tests. Additional negative/boundary tests and review remain before enabling image mutations.
+The CLI outputs JSON for inspect/scan. Unpack exports live +3DOS files into partition/user folders and a versioned manifest; template creates an empty matching layout. Pack creates a **new ordinary HDF file only**, using manifest geometry, partition records and source layout, and verifies the rebuilt filesystem before publication. Compare checks original/rebuilt partition records and per-file logical data/header/attribute/record hashes; whole-image byte identity is reported separately. Normalized HDF creation does not preserve original header bytes, allocation order, slack or deleted/free-sector content. For an unpacked folder, changed, missing or additional files are refused by default; pass `--allow-changes` to import intentional edits. Templates accept new compatible 8.3 files. No existing-image mutation, CF device access, GUI, geometry conversion or partition edits are implemented. See [folder workflow](docs/FOLDER_WORKFLOW.md) for limits. Phase 1 review and Phase 2 qualification remain separate gates.

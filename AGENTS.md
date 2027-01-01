@@ -3,7 +3,7 @@
 Read the specification, format notes, regression plan and provenance before editing the storage/filesystem layers. Treat the format documents as an initial working specification; if evidence contradicts them, record the evidence and revise the specification and tests together.
 
 - Implement original C# code targeting .NET 10. Keep the core platform-independent, with separate CLI, tests and future Windows-specific UI/device adapter.
-- Work in small, reviewable changes. Do not add features out of order: Phase 1 is read-only, including export to a separate host file. No physical-device access or image writes in Phase 1.
+- Work in small, reviewable changes. Keep Phase 1 read-only. On the separate experimental Phase 2 branch, a normalized packer may only create a new ordinary HDF from a folder, with preflight and read-back verification; never update an existing image or access a physical device. The Phase 1 merge/review gate remains outstanding.
 - Never open input images with write access. Validate all arithmetic using checked 64-bit offsets, all structures against their enclosing ranges, and all stream reads for completeness. Do not silently repair, guess, truncate or return successful partial operations.
 - Treat HDF storage width, interface mode, physical ATA address, IDEDOS logical sector and CP/M record as distinct. Do not hardcode 63 sectors/track, a 128-byte HDF header, 256-byte logical sectors or a fixed +3DOS allocation block size.
 - Do not assume CP/M user area 0 or extent number 0; respect EXM, directory reservation, block pointer widths, file attributes and headerless record rounding. Unknown/reserved partition types and bytes are not free space.

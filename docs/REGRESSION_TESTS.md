@@ -52,3 +52,7 @@ Create blank images; compare generated geometry/metadata against validated examp
 ## Physical device gate
 
 Run only after Phase 1 and 2 image gates. Windows enumeration/revalidation tests (mock device backend, simulated system disk, detachable media identity changes, ambiguous identity, denied lock/elevation). A real sacrificial card is separately approved and positively identified; confirm boot/system disk exclusion and fail closed before any write. Backup, write, flush/read back, compare image, then Spectrum boot/load/save test. Never exercise real block device writes in CI.
+
+## Phase 2 new-image packer tests
+
+Synthetic round trips across all supported source layouts, exact file metadata and record lengths, user areas and escaped raw names; full data/directory refusal, safe path validation, malformed manifest/header rejection, shared-disk refusal, immutable original and no overwrite/partial output; template additions including zero-length and record-rounded files, explicit edited import. Private tests pack and independently compare each of the five genuine fixtures with the original. Compare logical equality and report whole-image hash differences rather than claiming a bit-identical clone. Owner emulator check: repeat Manic Miner loading from a rebuilt HDF before hardware trials.

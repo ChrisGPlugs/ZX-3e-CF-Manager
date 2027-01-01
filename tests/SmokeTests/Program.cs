@@ -242,6 +242,131 @@ try
     File.WriteAllBytes(bad, badHeader);
     Reject(() => { using var image = DiskImage.Open(bad); }, "Bad HDF offset accepted.");
 
-    Console.WriteLine("Synthetic read-only smoke tests passed.");
+    // Phase 2: normalized round trips for packed, full and interleaved images, including RAW
+    // sources and non-128 original headers. Refuse shared prefixes rather than losing their data.
+    for (int i = 0; i < cases.Length; i++)
+    {
+        string original = Path.Combine(dir, $"case{i}.hdf");
+        string input = Path.Combine(dir, $"unpacked{i}");
+        string output = Path.Combine(dir, $"repacked{i}.hdf");
+        if (cases[i].Shared)
+        {
+            Reject(() => ImagePacker.Pack(input, output), "Shared disk packed without prefix.");
+            Check(!File.Exists(output), "Failed pack published a file.");
+            continue;
+        }
+        var result = ImagePacker.Pack(input, output);
+        Check(result.Files == 2 && result.Layout == cases[i].Layout && result.Added == 0,
+            "Round-trip pack counts/layout.");
+        using var a = DiskImage.Open(original);
+        using var b = DiskImage.Open(output);
+        Check(ImageComparer.Compare(a, b).Files == 2, "Independent original/rebuilt comparison.");
+        RejectOutput(() => ImagePacker.Pack(input, output), "Existing HDF overwrite accepted.");
+        RejectOutput(() => ImagePacker.Pack(input, original), "Original HDF overwrite accepted.");
+        Check(File.ReadAllBytes(original).SequenceEqual(Encode(MakeSmall(cases[i].Layout != StorageLayout.Full16,
+            cases[i].Shared), cases[i].Layout, cases[i].Header, cases[i].Version, cases[i].Tail)), "Original modified.");
+    }
+
+    string largeFolder = Path.Combine(dir, "large-unpacked"), largeOut = Path.Combine(dir, "large-packed.hdf");
+    using (var a = DiskImage.Open(large))
+    {
+        ImageUnpacker.Export(a, largeFolder);
+        ImagePacker.Pack(largeFolder, largeOut);
+        using var b = DiskImage.Open(largeOut);
+        Check(ImageComparer.Compare(a, b).Files == 1, "EXM / 16-bit pointer round-trip.");
+    }
+
+    // A valid header can declare fewer logical bytes than the directory records contain.
+    // Preserve recorded length, even beyond the usual 128-byte rounding, without leaking old slack.
+    string slackSource = Path.Combine(dir, "slack-source.hdf"), slackFolder = Path.Combine(dir, "slack-folder"),
+        slackOut = Path.Combine(dir, "slack-packed.hdf");
+    byte[] slack = MakeSmall(false);
+    slack[8192 + 15] = 6; // 768 recorded bytes, but header declares 428.
+    slack.AsSpan(8192 + 1024 + 428, 768 - 428).Fill(0x7a);
+    File.WriteAllBytes(slackSource, Encode(slack, StorageLayout.Full16, 128));
+    using (var a = DiskImage.Open(slackSource))
+    {
+        ImageUnpacker.Export(a, slackFolder);
+        ImagePacker.Pack(slackFolder, slackOut);
+        using var b = DiskImage.Open(slackOut);
+        Check(ImageComparer.Compare(a, b).Files == 2, "Non-minimal recorded length round trip.");
+        Check(Plus3Dos.Scan(b, b.Partitions[1]).Files[0].RecordedBytes == 768, "Recorded length lost.");
+        Check(b.ReadPartition(b.Partitions[1], 1024 + 428, 768 - 428).All(v => v == 0),
+            "Original slack was not zero-filled.");
+    }
+
+    // Exact original raw-name mapping even for escaped filenames / case collisions.
+    string namesOut = Path.Combine(dir, "names-packed.hdf");
+    ImagePacker.Pack(Path.Combine(dir, "names-unpacked"), namesOut);
+    using (var a = DiskImage.Open(weird))
+    using (var b = DiskImage.Open(namesOut))
+        Check(ImageComparer.Compare(a, b).Files == 6, "Raw-name round-trip.");
+
+    // User-created template, headerless padding, zero-length file, and separate user areas.
+    string tpl = Path.Combine(dir, "template3");
+    string users = Path.Combine(tpl, "001_TEST", "USER00");
+    File.WriteAllBytes(Path.Combine(users, "NEW.BIN"), [5, 6, 7]);
+    File.WriteAllBytes(Path.Combine(users, "ZERO.BIN"), []);
+    string other = Path.Combine(tpl, "001_TEST", "USER15"); Directory.CreateDirectory(other);
+    File.WriteAllBytes(Path.Combine(other, "NEW.BIN"), [9]);
+    string tplOut = Path.Combine(dir, "template-packed.hdf");
+    PackResult created = ImagePacker.Pack(tpl, tplOut);
+    Check(created.Added == 3 && created.Files == 3 && created.PaddedHeaderless == 2, "Template import counts.");
+    using (var b = DiskImage.Open(tplOut))
+    {
+        var cat = Plus3Dos.Scan(b, b.Partitions[1], true);
+        var extracted = Plus3Dos.Extract(b, b.Partitions[1], 0, "NEW.BIN");
+        Check(extracted.Length == 128 && extracted.Take(3).SequenceEqual(new byte[] {5,6,7}) &&
+            extracted.Skip(3).All(x => x == 0), "Headerless zero padding.");
+        Check(cat.Files.Any(f => f.Length == 0) && cat.Files.Any(f => f.User == 15), "Zero length/user 15.");
+    }
+    // strict refusal vs intentional edited import
+    string modFolder = Path.Combine(dir, "unpacked3"), modUser = Path.Combine(modFolder, "001_TEST", "USER01");
+    string modFile = Path.Combine(modUser, "EXAMPLE.BIN"), editedOut = Path.Combine(dir, "edited.hdf");
+    File.WriteAllBytes(modFile, new byte[129]);
+    Reject(() => ImagePacker.Pack(modFolder, editedOut), "Unapproved change accepted.");
+    var edited = ImagePacker.Pack(modFolder, editedOut, allowChanges: true);
+    Check(edited.Changed == 1 && edited.PaddedHeaderless == 1, "Explicit changed-file import.");
+    using (var a = DiskImage.Open(Path.Combine(dir, "case3.hdf")))
+    using (var b = DiskImage.Open(editedOut))
+        Reject(() => ImageComparer.Compare(a, b), "Changed image incorrectly matched original.");
+
+    string deletedOut = Path.Combine(dir, "deleted.hdf");
+    File.Delete(modFile);
+    Reject(() => ImagePacker.Pack(modFolder, deletedOut), "Missing original accepted without explicit changes.");
+    Check(ImagePacker.Pack(modFolder, deletedOut, allowChanges: true).Removed == 1, "Removal not accounted for.");
+    // Restore a file for the symlink negative test; the input folder is intentionally edited here.
+    File.WriteAllBytes(modFile, new byte[129]);
+    string badOut = Path.Combine(dir, "pack-failed.hdf");
+    File.WriteAllBytes(Path.Combine(users, "TOOLONGNAME.BIN"), [1]);
+    Reject(() => ImagePacker.Pack(tpl, badOut), "Invalid 8.3 name accepted.");
+    File.Delete(Path.Combine(users, "TOOLONGNAME.BIN"));
+    File.WriteAllBytes(Path.Combine(users, "BAD.BAS"), "PLUS3DOS\x1a"u8.ToArray());
+    Reject(() => ImagePacker.Pack(tpl, badOut), "Invalid +3DOS header accepted.");
+    File.Delete(Path.Combine(users, "BAD.BAS"));
+    // Directory/data exhaustion, malformed paths and rejection of device names.
+    File.WriteAllBytes(Path.Combine(users, "HUGE.BIN"), new byte[64 * 1024]);
+    Reject(() => ImagePacker.Pack(tpl, badOut), "Full data area accepted.");
+    File.Delete(Path.Combine(users, "HUGE.BIN"));
+    for (int k = 0; k < 32; k++) File.WriteAllBytes(Path.Combine(users, $"T{k:D2}.BIN"), []);
+    Reject(() => ImagePacker.Pack(tpl, badOut), "Full directory accepted.");
+    for (int k = 0; k < 32; k++) File.Delete(Path.Combine(users, $"T{k:D2}.BIN"));
+    RejectOutput(() => ImagePacker.Pack(tpl, @"\\.\PhysicalDrive0"), "Device destination accepted.");
+    RejectOutput(() => ImagePacker.Pack(tpl, Path.Combine(tpl, "inside.hdf")), "Output inside input accepted.");
+    if (!OperatingSystem.IsWindows())
+    {
+        string symlink = Path.Combine(users, "LINK.BIN");
+        File.CreateSymbolicLink(symlink, modFile);
+        RejectOutput(() => ImagePacker.Pack(tpl, badOut), "Symlink input accepted.");
+        File.Delete(symlink);
+    }
+    string manifestFile = Path.Combine(modFolder, "manifest.json");
+    string originalManifest = File.ReadAllText(manifestFile);
+    File.WriteAllText(manifestFile, originalManifest.Replace("001_TEST/USER00/EXAMPLE.BIN", "../USER00/EXAMPLE.BIN"));
+    Reject(() => ImagePacker.Pack(modFolder, badOut), "Manifest traversal accepted.");
+    File.WriteAllText(manifestFile, originalManifest);
+    Check(!File.Exists(badOut) && !Directory.EnumerateFiles(dir, ".zx3e-pack-*.tmp").Any(),
+        "Failed pack published image or left stage.");
+    Console.WriteLine("Synthetic reader, folder export and pack/compare smoke tests passed.");
 }
 finally { Directory.Delete(dir, recursive: true); }

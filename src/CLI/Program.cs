@@ -7,10 +7,33 @@ try
 {
     if (args.Length < 2)
     {
-        Console.Error.WriteLine("Usage: inspect <image> | scan <image> [--hash] | extract <image> <slot> <user> <name> <new-output> | unpack <image> <new-folder> | template <image> <new-folder>");
+        Console.Error.WriteLine("Usage: inspect <image> | scan <image> [--hash] | extract <image> <slot> <user> <name> <new-output> | unpack <image> <new-folder> | template <image> <new-folder> | pack <folder> <new.hdf> [--allow-changes] | compare <original.hdf> <rebuilt.hdf>");
         return 2;
     }
     string command = args[0];
+    if (command == "pack")
+    {
+        if (args.Length is < 3 or > 4 || (args.Length == 4 && args[3] != "--allow-changes"))
+            throw new ArgumentException("Usage: pack <folder> <new.hdf> [--allow-changes]");
+        var result = ImagePacker.Pack(args[1], args[2], allowChanges: args.Length == 4);
+        Console.WriteLine($"Packed and read-back verified {result.Partitions} +3DOS partition(s), {result.Files} file(s).");
+        Console.WriteLine($"Layout: {result.Layout}; {result.Bytes} bytes; SHA-256: {result.Sha256}");
+        Console.WriteLine($"Added: {result.Added}; changed: {result.Changed}; removed: {result.Removed}; headerless padded: {result.PaddedHeaderless}.");
+        Console.WriteLine("Normalized new HDF: original allocation, free/slack bytes and original header are not preserved.");
+        return 0;
+    }
+    if (command == "compare")
+    {
+        if (args.Length != 3) throw new ArgumentException("Usage: compare <original.hdf> <rebuilt.hdf>");
+        using var original = DiskImage.Open(args[1]);
+        using var rebuilt = DiskImage.Open(args[2]);
+        var result = ImageComparer.Compare(original, rebuilt);
+        Console.WriteLine($"PASS: {result.Partitions} +3DOS partition(s), {result.Files} files match (records, headers, attributes and SHA-256).");
+        Console.WriteLine($"Original SHA-256: {result.OriginalSha256}");
+        Console.WriteLine($"Rebuilt  SHA-256: {result.RebuiltSha256}");
+        Console.WriteLine($"Whole-image byte identical: {result.ByteIdentical}. Both input hashes unchanged.");
+        return 0;
+    }
     if ((command == "inspect" && args.Length != 2) ||
         (command == "scan" && (args.Length > 3 || (args.Length == 3 && args[2] != "--hash"))) ||
         (command == "extract" && args.Length != 6) ||

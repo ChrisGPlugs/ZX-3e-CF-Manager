@@ -26,7 +26,7 @@ The baseline is an independent C#/.NET 10 implementation. A WPF GUI is planned; 
 - Verify all five genuine reference images against the baseline, plus synthetic HDF 1.0, 1.1, raw/interleaved and corruption fixtures. Compare file hashes between matching 8/16-bit images, and verify originals unchanged. No image writes, new disk formatting or physical disk opening.
 - Run tests in automated CI. Do not claim real-image or hardware success from synthetic tests alone.
 
-## Phase 2 editing requirements (not implemented)
+## Phase 2 editing requirements (experimental new-HDF packer; broader edits not implemented)
 
 Support import/export of +3DOS files and headerless files, duplicate-name handling by user area, rename/delete, free block and directory entry accounting, creation/deletion/formatting of +3DOS partitions and blank images, HDF/RAW conversion. Preserve unknown partition types and reserved bytes. Plan changes and validate space before modifying; fail atomically on ENOSPC, duplicate names or invalid input. For file edits work on a staged copy or other explicitly reviewed transactional model and validate post-write; do not replace original unless the operation succeeds. Retain original headers and meaningful metadata; handle exact 65,536-byte input without wrapping the stored 32-bit file length; distinguish 16-bit BASIC length field from the outer 32-bit length. Some +3e ROMs have practical partition-size limits; initially target 16 MiB nominal +3DOS partitions and verify ROM compatibility.
 
