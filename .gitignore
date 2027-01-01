@@ -37,3 +37,5 @@ local/
 *.bin
 *.dump
 .env
+
+artifacts-linux/

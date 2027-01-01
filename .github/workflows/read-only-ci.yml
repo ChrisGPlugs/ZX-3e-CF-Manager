@@ -56,3 +56,24 @@ jobs:
           path: artifacts/
           if-no-files-found: error
           retention-days: 14
+      - name: Publish Linux local reference runner
+        if: runner.os == 'Linux'
+        run: dotnet publish tests/ReferenceTests/Zx3e.ReferenceTests.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -o artifacts-linux
+      - name: Include Linux build notices
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cp LICENSE README.md docs/PROVENANCE.md artifacts-linux/
+          cache=$(dotnet nuget locals global-packages --list | sed 's/^global-packages: //')
+          pack="$cache/microsoft.netcore.app.runtime.linux-x64"
+          if [ -d "$pack" ]; then
+            find "$pack" -type f \( -iname LICENSE.TXT -o -iname THIRD-PARTY-NOTICES.TXT \) -exec sh -c 'cp "$1" "artifacts-linux/dotnet-runtime-$(basename "$1")"' _ {} \;
+          fi
+      - name: Upload Linux private-fixture runner (no images)
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZX-3e-reference-runner-linux-x64
+          path: artifacts-linux/
+          if-no-files-found: error
+          retention-days: 14
