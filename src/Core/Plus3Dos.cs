@@ -7,6 +7,8 @@ namespace Zx3e.Core;
 public sealed record Plus3File(int User, string Name, int Extents, long RecordedBytes,
     long Length, bool HasHeader, string? HeaderWarning, string? Sha256, bool ReadOnly, bool System, bool Archive);
 
+public sealed record Plus3ExportedFile(Plus3File File, string RawNameHex, byte[] Data);
+
 public sealed record Plus3Catalog(int BlockSize, int Blocks, int DirectoryEntries, IReadOnlyList<Plus3File> Files,
     IReadOnlyList<string> Warnings);
 
@@ -46,6 +48,29 @@ public static class Plus3Dos
         var (length, _, warning) = Header(bytes, total);
         if (warning is not null) throw new InvalidDataException(warning);
         return bytes.AsSpan(0, length).ToArray();
+    }
+
+    // Parse once per partition and return one file at a time. Preserve exact logical file bytes.
+    // Refuse unsupported directory entries or malformed +3DOS headers rather than publish a partial export.
+    public static IEnumerable<Plus3ExportedFile> ExtractAll(DiskImage image, Partition partition)
+    {
+        var parsed = Parse(image, partition);
+        if (parsed.Warnings.Count != 0)
+            throw new InvalidDataException($"Partition slot {partition.Slot}: {string.Join("; ", parsed.Warnings)}");
+        foreach (var (key, extents) in parsed.Files.OrderBy(kv => kv.Key.User).ThenBy(kv => kv.Key.Name, StringComparer.Ordinal))
+        {
+            var ordered = extents.OrderBy(e => e.Group).ToArray();
+            int total = ValidateExtentSequence(ordered);
+            byte[] bytes = ReadRecorded(image, partition, parsed, ordered, total);
+            var (length, hasHeader, warning) = Header(bytes, total);
+            if (warning is not null)
+                throw new InvalidDataException($"Partition slot {partition.Slot}, user {key.User}: {warning}");
+            if (length != bytes.Length) Array.Resize(ref bytes, length);
+            var metadata = new Plus3File(key.User, DisplayName(key.Name), ordered.Length, total, length, hasHeader,
+                null, Convert.ToHexStringLower(SHA256.HashData(bytes)), ordered[0].ReadOnly,
+                ordered[0].System, ordered[0].Archive);
+            yield return new Plus3ExportedFile(metadata, Convert.ToHexStringLower(Encoding.ASCII.GetBytes(key.Name)), bytes);
+        }
     }
 
     private static Parsed Parse(DiskImage image, Partition partition)

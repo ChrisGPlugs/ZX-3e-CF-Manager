@@ -59,6 +59,9 @@ jobs:
       - name: Publish Linux local reference runner
         if: runner.os == 'Linux'
         run: dotnet publish tests/ReferenceTests/Zx3e.ReferenceTests.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -o artifacts-linux
+      - name: Publish Linux read-only CLI
+        if: runner.os == 'Linux'
+        run: dotnet publish src/CLI/Zx3e.Cli.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -o artifacts-linux/CLI
       - name: Include Linux build notices
         if: runner.os == 'Linux'
         shell: bash

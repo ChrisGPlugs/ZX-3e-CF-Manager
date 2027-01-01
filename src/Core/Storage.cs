@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 
 namespace Zx3e.Core;
 
@@ -170,5 +171,20 @@ public sealed class DiskImage : IDisposable
         BinaryPrimitives.ReadUInt16LittleEndian(bytes[offset..]);
     internal static uint U32(ReadOnlySpan<byte> bytes, int offset) =>
         BinaryPrimitives.ReadUInt32LittleEndian(bytes[offset..]);
+    // Hash the original stored image (header, payload, and any trailing bytes), not the useful stream.
+    public string ComputeSourceSha256()
+    {
+        lock (stream)
+        {
+            long position = stream.Position;
+            try
+            {
+                stream.Position = 0;
+                return Convert.ToHexStringLower(SHA256.HashData(stream));
+            }
+            finally { stream.Position = position; }
+        }
+    }
+
     public void Dispose() => stream.Dispose();
 }

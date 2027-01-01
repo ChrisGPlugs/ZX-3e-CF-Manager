@@ -2,6 +2,7 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Zx3e.Core;
 
 static void Check(bool condition, string message)
@@ -12,6 +13,12 @@ static void Reject(Action action, string message)
 {
     try { action(); }
     catch (InvalidDataException) { return; }
+    throw new Exception(message);
+}
+static void RejectOutput(Action action, string message)
+{
+    try { action(); }
+    catch (Exception ex) when (ex is IOException or ArgumentException) { return; }
     throw new Exception(message);
 }
 static void W16(Span<byte> b, int offset, ushort value) => BinaryPrimitives.WriteUInt16LittleEndian(b[offset..], value);
@@ -141,6 +148,28 @@ try
             Check(f.Sha256 == firstHash, "Cross-layout file hash mismatch.");
             byte[] extracted = Plus3Dos.Extract(image, image.Partitions[1], 0, "EXAMPLE.BIN");
             Check(Convert.ToHexStringLower(SHA256.HashData(extracted)) == firstHash, "Export hash mismatch.");
+            string unpacked = Path.Combine(dir, $"unpacked{i}");
+            ImageFolderManifest manifest = ImageUnpacker.Export(image, unpacked);
+            Check(manifest.Mode == "unpacked" && manifest.FileCount == 2 && manifest.Partitions.Count == 4, "Folder manifest counts.");
+            var fp = manifest.Partitions[1];
+            Check(fp.Folder == "001_TEST" && fp.Files.Count == 2, "Partition folder layout.");
+            foreach (var item in fp.Files)
+            {
+                byte[] actual = File.ReadAllBytes(Path.Combine(unpacked, item.RelativePath));
+                Check(actual.Length == item.File.Length && Convert.ToHexStringLower(SHA256.HashData(actual)) == item.File.Sha256,
+                    "Unpacked file does not match manifest hash/length.");
+                Check(item.RawNameHex.Length == 22, "Missing normalized CP/M name.");
+            }
+            Check(File.ReadAllBytes(Path.Combine(unpacked, "001_TEST", "USER00", "EXAMPLE.BIN")).SequenceEqual(extracted),
+                "Headered raw extraction mismatch.");
+            Check(File.ReadAllBytes(Path.Combine(unpacked, "001_TEST", "USER01", "EXAMPLE.BIN")).All(v => v == 0xab),
+                "Headerless user-area extraction mismatch.");
+            using (var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(unpacked, "manifest.json"))))
+                Check(doc.RootElement.GetProperty("FormatVersion").GetInt32() == 1, "Serialized manifest version.");
+            RejectOutput(() => ImageUnpacker.Export(image, unpacked), "Existing unpack destination accepted.");
+            var template = ImageUnpacker.Export(image, Path.Combine(dir, $"template{i}"), template:true);
+            Check(template.Mode == "template" && template.FileCount == 0 &&
+                Directory.Exists(Path.Combine(dir, $"template{i}", "001_TEST", "USER00")), "Empty template layout.");
             Reject(() => image.ReadPartition(image.Partitions[1], image.Partitions[1].LogicalBytes, 1), "Out-of-bounds read accepted.");
         }
         Check(File.ReadAllBytes(path).SequenceEqual(data), "Read-only source mutated.");
@@ -155,12 +184,55 @@ try
     }
     Check(File.ReadAllBytes(large).SequenceEqual(big), "Large read-only source mutated.");
 
+    // Untrusted CP/M name handling and export safety tests. No real devices accessed.
+    string weird = Path.Combine(dir, "names.raw"); byte[] namesImage = MakeSmall(false);
+    string[] names = ["..\\EVIL BIN", "CON     BIN", "mixed   BIN", "MIXED   BIN"];
+    for (int i = 0; i < names.Length; i++)
+    {
+        Span<byte> record = namesImage.AsSpan(8192 + (i+2)*32, 32);
+        record.Clear(); Named(record[1..], names[i], 11); record[15] = 1; record[16] = (byte)(i+3);
+        namesImage.AsSpan(8192 + (i+3)*1024, 128).Fill((byte)i);
+    }
+    File.WriteAllBytes(weird, namesImage);
+    using (var image = DiskImage.Open(weird))
+    {
+        string output = Path.Combine(dir, "names-unpacked");
+        var result = ImageUnpacker.Export(image, output);
+        var paths = result.Partitions[1].Files.Select(f => f.RelativePath).ToArray();
+        Check(paths.Length == 6 && paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 6, "Host name collision.");
+        Check(paths.Any(p => p.Contains("%5C")) && paths.Any(p => p.Contains("%43ON.BIN")) &&
+              paths.Any(p => p.Contains("~2.BIN")), "Dangerous name or case collision not escaped.");
+        foreach (string relative in paths)
+            Check(File.Exists(Path.Combine(output, relative)), "Exported sanitized path missing.");
+        RejectOutput(() => HostOutput.WriteNewFile(Path.Combine(output, "manifest.json"), [1, 2]), "Existing file overwritten.");
+        RejectOutput(() => ImageUnpacker.Export(image, @"\\.\PhysicalDrive0"), "Device namespace accepted.");
+        RejectOutput(() => ImageUnpacker.Export(image, @"\\?\GLOBALROOT\Device\Harddisk0"), "Extended device namespace accepted.");
+        if (!OperatingSystem.IsWindows())
+        {
+            RejectOutput(() => ImageUnpacker.Export(image, "/dev/zx3e-not-a-device"), "Device directory accepted.");
+            string link = Path.Combine(dir, "link");
+            Directory.CreateSymbolicLink(link, output);
+            RejectOutput(() => ImageUnpacker.Export(image, Path.Combine(link, "new-folder")), "Symlink parent accepted.");
+            Directory.Delete(link);
+        }
+    }
+    string fresh = Path.Combine(dir, "host-export.bin");
+    HostOutput.WriteNewFile(fresh, [7, 8, 9]);
+    RejectOutput(() => HostOutput.WriteNewFile(fresh, [0]), "Existing host file overwritten.");
+    Check(File.ReadAllBytes(fresh).SequenceEqual(new byte[]{7,8,9}), "Host file changed after refused overwrite.");
+
     string bad = Path.Combine(dir, "bad.raw");
     byte[] malformed = MakeSmall(false);
     malformed[8192 + 32 + 16] = 1; // duplicate allocation
     File.WriteAllBytes(bad, malformed);
     using (var image = DiskImage.Open(bad))
+    {
         Reject(() => Plus3Dos.Scan(image, image.Partitions[1]), "Duplicate allocation accepted.");
+        string incomplete = Path.Combine(dir, "must-not-exist");
+        Reject(() => ImageUnpacker.Export(image, incomplete), "Malformed unpack accepted.");
+        Check(!Directory.Exists(incomplete) && !Directory.EnumerateDirectories(dir, ".zx3e-unpack-*.tmp").Any(),
+            "Partial output directory or stage retained.");
+    }
     malformed = MakeSmall(false);
     W32(malformed, 64 + 23, uint.MaxValue);
     File.WriteAllBytes(bad, malformed);

@@ -23,6 +23,7 @@ The initial implementation target is C# on .NET 10, with a cross-platform core a
 - [+3DOS filesystem format](docs/PLUS3DOS_FORMAT.md)
 - [Regression tests and original-image baseline](docs/REGRESSION_TESTS.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Folder export and future import workflow](docs/FOLDER_WORKFLOW.md)
 - [Initial validation results](docs/VALIDATION_RESULTS.md)
 - [Provenance and acknowledgements](docs/PROVENANCE.md)
 - [Development instructions](AGENTS.md)
@@ -45,6 +46,8 @@ dotnet run --project tests/SmokeTests/Zx3e.SmokeTests.csproj --configuration Rel
 dotnet run --project src/CLI/Zx3e.Cli.csproj -- inspect path/to/image.hdf
 dotnet run --project src/CLI/Zx3e.Cli.csproj -- scan path/to/image.hdf --hash
 dotnet run --project src/CLI/Zx3e.Cli.csproj -- extract path/to/image.hdf 1 0 EXAMPLE.BIN path/to/new-export.bin
+dotnet run --project src/CLI/Zx3e.Cli.csproj -- unpack path/to/image.hdf path/to/new-folder
+dotnet run --project src/CLI/Zx3e.Cli.csproj -- template path/to/image.hdf path/to/new-template
 ```
 
-The CLI outputs JSON for inspect/scan. Export writes a **new ordinary host file** only (explicit path; refuses existing destinations). The image is opened read-only. No input-image mutation, CF device access, GUI, image creation or partition edits have been implemented. The first implementation remains experimental. The genuine-image regression has passed on Linux and the project owner's Windows 11 PC, in addition to Windows/Linux synthetic CI tests. Additional negative/boundary tests and review remain before enabling image mutations.
+The CLI outputs JSON for inspect/scan. The unpack command exports live +3DOS files into partition/user folders with a versioned manifest; template creates a matching empty layout. A full logical unpack/repack regression is planned for Phase 2. No repacker is implemented yet. Export writes a **new ordinary host file** only (explicit path; refuses existing destinations). The image is opened read-only. No input-image mutation, CF device access, GUI, image creation or partition edits have been implemented. The first implementation remains experimental. The genuine-image regression has passed on Linux and the project owner's Windows 11 PC, in addition to Windows/Linux synthetic CI tests. Additional negative/boundary tests and review remain before enabling image mutations.
