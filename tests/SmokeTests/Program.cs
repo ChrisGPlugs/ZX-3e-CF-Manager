@@ -276,6 +276,25 @@ try
         Check(ImageComparer.Compare(a, b).Files == 1, "EXM / 16-bit pointer round-trip.");
     }
 
+    // A valid header can declare fewer logical bytes than the directory records contain.
+    // Preserve recorded length, even beyond the usual 128-byte rounding, without leaking old slack.
+    string slackSource = Path.Combine(dir, "slack-source.hdf"), slackFolder = Path.Combine(dir, "slack-folder"),
+        slackOut = Path.Combine(dir, "slack-packed.hdf");
+    byte[] slack = MakeSmall(false);
+    slack[8192 + 15] = 6; // 768 recorded bytes, but header declares 428.
+    slack.AsSpan(8192 + 1024 + 428, 768 - 428).Fill(0x7a);
+    File.WriteAllBytes(slackSource, Encode(slack, StorageLayout.Full16, 128));
+    using (var a = DiskImage.Open(slackSource))
+    {
+        ImageUnpacker.Export(a, slackFolder);
+        ImagePacker.Pack(slackFolder, slackOut);
+        using var b = DiskImage.Open(slackOut);
+        Check(ImageComparer.Compare(a, b).Files == 2, "Non-minimal recorded length round trip.");
+        Check(Plus3Dos.Scan(b, b.Partitions[1]).Files[0].RecordedBytes == 768, "Recorded length lost.");
+        Check(b.ReadPartition(b.Partitions[1], 1024 + 428, 768 - 428).All(v => v == 0),
+            "Original slack was not zero-filled.");
+    }
+
     // Exact original raw-name mapping even for escaped filenames / case collisions.
     string namesOut = Path.Combine(dir, "names-packed.hdf");
     ImagePacker.Pack(Path.Combine(dir, "names-unpacked"), namesOut);
@@ -312,6 +331,12 @@ try
     using (var b = DiskImage.Open(editedOut))
         Reject(() => ImageComparer.Compare(a, b), "Changed image incorrectly matched original.");
 
+    string deletedOut = Path.Combine(dir, "deleted.hdf");
+    File.Delete(modFile);
+    Reject(() => ImagePacker.Pack(modFolder, deletedOut), "Missing original accepted without explicit changes.");
+    Check(ImagePacker.Pack(modFolder, deletedOut, allowChanges: true).Removed == 1, "Removal not accounted for.");
+    // Restore a file for the symlink negative test; the input folder is intentionally edited here.
+    File.WriteAllBytes(modFile, new byte[129]);
     string badOut = Path.Combine(dir, "pack-failed.hdf");
     File.WriteAllBytes(Path.Combine(users, "TOOLONGNAME.BIN"), [1]);
     Reject(() => ImagePacker.Pack(tpl, badOut), "Invalid 8.3 name accepted.");

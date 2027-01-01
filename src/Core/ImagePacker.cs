@@ -94,7 +94,21 @@ public static class ImagePacker
             using (var stream = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 created = true;
-                stream.SetLength(length);
+                // New file only. Explicit zero initialization on Windows: FileStream.SetLength
+                // does not provide a portable guarantee for extended byte contents.
+                // POSIX new-file extension reads as zeros, allowing sparse output on Linux.
+                if (OperatingSystem.IsWindows())
+                {
+                    byte[] zeros = new byte[1024 * 1024];
+                    for (long remaining = length; remaining > 0;)
+                    {
+                        int count = (int)Math.Min(zeros.Length, remaining);
+                        stream.Write(zeros, 0, count);
+                        remaining -= count;
+                    }
+                    stream.Position = 0;
+                }
+                else stream.SetLength(length);
                 stream.Write(MakeHeader(layout, geometry));
                 byte[] table = partitions.SelectMany(p => p.RawRecord).ToArray();
                 WriteUseful(stream, layout, geometry, 0, table);
@@ -107,7 +121,7 @@ public static class ImagePacker
                         byte[] data = ReadOrdinary(f.Path, MaxFileBytes);
                         if (data.Length != f.HostLength || Hash(data) != f.HostHash)
                             throw new IOException("An input file changed during packing.");
-                        // SetLength created a zero-filled logical image. Only live file bytes are written;
+                        // Initialization created a zero-filled logical image. Only live file bytes are written;
                         // unused block bytes, file slack, reserved areas and free space remain zero.
                         int done = 0;
                         foreach (int block in f.Blocks)
