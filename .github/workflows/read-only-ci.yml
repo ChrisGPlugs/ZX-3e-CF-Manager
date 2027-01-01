@@ -1,0 +1,82 @@
+name: Read-only engine CI
+
+on:
+  push:
+    branches: [main, phase-1-read-only]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build CLI
+        run: dotnet build src/CLI/Zx3e.Cli.csproj --configuration Release
+      - name: Test generated images
+        run: dotnet run --project tests/SmokeTests/Zx3e.SmokeTests.csproj --configuration Release
+      - name: Build private reference regression runner
+        run: dotnet build tests/ReferenceTests/Zx3e.ReferenceTests.csproj --configuration Release
+      - name: Publish Windows read-only CLI
+        if: runner.os == 'Windows'
+        run: dotnet publish src/CLI/Zx3e.Cli.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/CLI
+      - name: Publish Windows local reference runner
+        if: runner.os == 'Windows'
+        run: dotnet publish tests/ReferenceTests/Zx3e.ReferenceTests.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/ReferenceTests
+      - name: Include project and runtime notices
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Copy-Item LICENSE, README.md -Destination artifacts/
+          Copy-Item docs/PROVENANCE.md -Destination artifacts/
+          $cache = (dotnet nuget locals global-packages --list) -replace '^global-packages: ', ''
+          $pack = Join-Path $cache 'microsoft.netcore.app.runtime.win-x64'
+          if (Test-Path $pack) {
+            $notices = Get-ChildItem $pack -Recurse -File | Where-Object { $_.Name -match '^(LICENSE|THIRD-PARTY-NOTICES)(\.TXT)?$' }
+            foreach ($notice in $notices) {
+              Copy-Item $notice.FullName -Destination (Join-Path 'artifacts' ('dotnet-runtime-' + $notice.Name)) -Force
+            }
+          }
+      - name: Upload development build (no private images)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZX-3e-CF-Manager-read-only-win-x64
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish Linux local reference runner
+        if: runner.os == 'Linux'
+        run: dotnet publish tests/ReferenceTests/Zx3e.ReferenceTests.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -o artifacts-linux
+      - name: Publish Linux read-only CLI
+        if: runner.os == 'Linux'
+        run: dotnet publish src/CLI/Zx3e.Cli.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -o artifacts-linux/CLI
+      - name: Include Linux build notices
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cp LICENSE README.md docs/PROVENANCE.md artifacts-linux/
+          cache=$(dotnet nuget locals global-packages --list | sed 's/^global-packages: //')
+          pack="$cache/microsoft.netcore.app.runtime.linux-x64"
+          if [ -d "$pack" ]; then
+            find "$pack" -type f \( -iname LICENSE.TXT -o -iname THIRD-PARTY-NOTICES.TXT \) -exec sh -c 'cp "$1" "artifacts-linux/dotnet-runtime-$(basename "$1")"' _ {} \;
+          fi
+      - name: Upload Linux private-fixture runner (no images)
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZX-3e-reference-runner-linux-x64
+          path: artifacts-linux/
+          if-no-files-found: error
+          retention-days: 14

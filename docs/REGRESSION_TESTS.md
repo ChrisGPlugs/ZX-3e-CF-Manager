@@ -1,6 +1,6 @@
 # Regression test plan — draft 0.1
 
-Baseline observations were established using independent read-only inspection scripts before project creation. They are **not** evidence that the new C# implementation passes. Keep real reference images in a private local fixture directory outside Git; public CI generates synthetic fixtures from code. Do not publish existing files, ROMs or disk-image contents.
+Baseline observations were established using independent read-only inspection scripts before project creation. The initial C# genuine-image suite subsequently passed on Linux and the project owner's Windows 11 PC; see [validation results](VALIDATION_RESULTS.md) for exact revision and remaining gates. Keep real reference images in a private local fixture directory outside Git; public CI generates synthetic fixtures from code. Do not publish existing files, ROMs or disk-image contents.
 
 ## Genuine image baseline
 

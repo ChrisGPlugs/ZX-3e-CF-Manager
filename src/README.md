@@ -1,3 +1,7 @@
 # Source layout
 
-Planned projects: Core (Storage, IDEDOS and Plus3DOS namespaces), CLI, and later GUI (WPF on Windows). Keep core free from Windows-specific APIs; physical device integration is deferred. The first implementation is read-only.
+- Core: portable read-only Storage, IDEDOS and Plus3DOS parser.
+- CLI: headless inspect, scan and explicit host-file export.
+- GUI (planned): Windows WPF; physical device integration deferred.
+
+The first implementation is read-only for input images. There is no block-device access or disk writer.
