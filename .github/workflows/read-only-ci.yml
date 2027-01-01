@@ -26,3 +26,33 @@ jobs:
         run: dotnet build src/CLI/Zx3e.Cli.csproj --configuration Release
       - name: Test generated images
         run: dotnet run --project tests/SmokeTests/Zx3e.SmokeTests.csproj --configuration Release
+      - name: Build private reference regression runner
+        run: dotnet build tests/ReferenceTests/Zx3e.ReferenceTests.csproj --configuration Release
+      - name: Publish Windows read-only CLI
+        if: runner.os == 'Windows'
+        run: dotnet publish src/CLI/Zx3e.Cli.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/CLI
+      - name: Publish Windows local reference runner
+        if: runner.os == 'Windows'
+        run: dotnet publish tests/ReferenceTests/Zx3e.ReferenceTests.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/ReferenceTests
+      - name: Include project and runtime notices
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Copy-Item LICENSE, README.md -Destination artifacts/
+          Copy-Item docs/PROVENANCE.md -Destination artifacts/
+          $cache = (dotnet nuget locals global-packages --list) -replace '^global-packages: ', ''
+          $pack = Join-Path $cache 'microsoft.netcore.app.runtime.win-x64'
+          if (Test-Path $pack) {
+            $notices = Get-ChildItem $pack -Recurse -File | Where-Object { $_.Name -match '^(LICENSE|THIRD-PARTY-NOTICES)(\.TXT)?$' }
+            foreach ($notice in $notices) {
+              Copy-Item $notice.FullName -Destination (Join-Path 'artifacts' ('dotnet-runtime-' + $notice.Name)) -Force
+            }
+          }
+      - name: Upload development build (no private images)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZX-3e-CF-Manager-read-only-win-x64
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
