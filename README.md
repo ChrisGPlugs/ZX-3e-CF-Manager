@@ -2,7 +2,7 @@
 
 An open-source Windows utility for creating, managing and editing ZX Spectrum +3e CF cards and disk images, supporting both 8-bit and 16-bit IDE interfaces, IDEDOS partitions and +3DOS file transfers.
 
-**Status:** early development; not yet a release or a working disk writer.
+**Status:** early development; experimental read-only engine, not yet a release or a working disk writer.
 
 The initial target is a ZX Spectrum +2A with +3e ROMs and a simple Z80-mounted 8-bit IDE/CF interface. The design also supports conventional 16-bit interfaces. The project is a new implementation, not a fork of an existing utility.
 
@@ -14,7 +14,7 @@ The initial target is a ZX Spectrum +2A with +3e ROMs and a simple Z80-mounted 8
 4. Add physical CF-card access, separately gated and verified on real hardware.
 5. Evaluate optional Workbench catalogue handling and additional file formats.
 
-The initial implementation target is C# on .NET 10, with a cross-platform core and CLI and a Windows WPF GUI planned later. No installation or runtime support is claimed yet.
+The initial implementation target is C# on .NET 10, with a cross-platform core and CLI and a Windows WPF GUI planned later. The initial reader builds on Windows and Linux; a native GUI is not implemented.
 
 ## Documentation
 
@@ -23,6 +23,7 @@ The initial implementation target is C# on .NET 10, with a cross-platform core a
 - [+3DOS filesystem format](docs/PLUS3DOS_FORMAT.md)
 - [Regression tests and original-image baseline](docs/REGRESSION_TESTS.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Initial validation results](docs/VALIDATION_RESULTS.md)
 - [Provenance and acknowledgements](docs/PROVENANCE.md)
 - [Development instructions](AGENTS.md)
 
@@ -46,4 +47,4 @@ dotnet run --project src/CLI/Zx3e.Cli.csproj -- scan path/to/image.hdf --hash
 dotnet run --project src/CLI/Zx3e.Cli.csproj -- extract path/to/image.hdf 1 0 EXAMPLE.BIN path/to/new-export.bin
 ```
 
-The CLI outputs JSON for inspect/scan. Export writes a **new ordinary host file** only (explicit path; refuses existing destinations). The image is opened read-only. No input-image mutation, CF device access, GUI, image creation or partition edits have been implemented. The first implementation is experimental until the tests and genuine-image regression gate pass.
+The CLI outputs JSON for inspect/scan. Export writes a **new ordinary host file** only (explicit path; refuses existing destinations). The image is opened read-only. No input-image mutation, CF device access, GUI, image creation or partition edits have been implemented. The first implementation remains experimental. The Linux genuine-image regression and Windows/Linux synthetic tests passed; Windows real-fixture testing and additional negative/boundary tests remain.
